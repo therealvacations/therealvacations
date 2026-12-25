@@ -1,23 +1,171 @@
 {
-  "buildCommand": "",
+  "buildCommand": "node build-nav-safe.js",
   "outputDirectory": "public",
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        }
       ]
     },
     {
-      "source": "/(login|signup|payment|checkout|book-trip|my-trips|request-travel|custom-trip-form)(/.*)?",
+      "source": "/(login|signup|forgot-password|reset-password|account-confirmed|admin|admin-login|my-trips|member-profile|member-book|vip|host-center|host-profile|supplier-portal|request-travel|request-received)(\\.html)?",
       "headers": [
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate"
+        }
       ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/quote-checkout",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/quote-checkout.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/proposal",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/proposal.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/update-payment-method",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/update-payment-method.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/custom-payment-result",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/custom-payment-result.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/request-payment-result",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/request-payment-result.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/custom-trip-form",
+      "destination": "/request-travel",
+      "permanent": false
+    },
+    {
+      "source": "/custom-trip-form.html",
+      "destination": "/request-travel",
+      "permanent": false
+    },
+    {
+      "source": "/book-trip",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/book-trip.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/join-group",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/join-group.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/group-deposit",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/group-deposit.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/payment-result",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/payment-result.html",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/pay/orlando-7q9k2m",
+      "destination": "/trips",
+      "permanent": false
+    },
+    {
+      "source": "/pay/orlando-7q9k2m.html",
+      "destination": "/trips",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/config-health",
+      "destination": "/api/admin-status?type=config"
+    },
+    {
+      "source": "/api/admin-stripe-account",
+      "destination": "/api/admin-status?type=stripe"
     }
   ]
 }

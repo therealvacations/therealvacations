@@ -45,19 +45,18 @@ nav{background:#1a0533;padding:14px 40px;display:flex;justify-content:space-betw
     <a href="/my-trips"><img src="/newtrv180x180no bckgrd logo favi.jpg" alt="The Real Vacations"></a>
     <div class="nav-right">
         <a href="/my-trips" class="nav-link">Member Home</a>
-        <a href="/my-trips#travel-groups" class="nav-link">My Trips</a>
+        <a href="/trips" class="nav-link">My Trips</a>
         <a href="/request-travel" class="nav-link">Request a Trip</a>
         <a href="/member-book" class="nav-link">Search & Book</a>
         <a href="/member-profile" class="nav-link">Profile</a>
-        <a href="/update-payment-method" class="nav-link">Payment Method</a>
+
         <button class="nav-logout" onclick="logout()">Logout</button>
     </div>
 </nav>
 <div class="container">
-    <div class="welcome"><h1 id="welcomeMsg">Welcome back!</h1><p>Your trips, payments, and travel details — all in one place.</p></div>
-    <section class="portal-section"><h2>My VIP Membership</h2><div id="vipMembershipContainer"><p>Loading membership...</p></div></section><section class="portal-section"><h2>My Travel Requests & Quotes</h2><div id="requestsContainer"><p>Loading your requests...</p></div></section>
-    <section class="portal-section" id="travel-groups"><h2>My Travel Groups</h2><div id="groupsContainer"><p>Loading your groups...</p></div></section>
-    <section class="portal-section"><h2>My Approved Custom Bookings</h2><p class="payment-message">Payments and approved refunds automatically update the paid amount and remaining balance shown here.</p><div id="customBookingsContainer"><p>Loading approved bookings...</p></div></section><section class="portal-section"><h2>My Confirmed Trips</h2><div id="tripsContainer"><p>Loading your trips...</p></div></section>
+    <div class="welcome"><h1 id="welcomeMsg">Welcome back!</h1><p>Your TRV membership and travel inquiries. Trip bookings and payments are managed through SquadTrip.</p></div>
+    <section class="portal-section"><h2>My VIP Membership</h2><div id="vipMembershipContainer"><p>Loading membership...</p></div></section><section class="portal-section"><h2>My Travel Inquiries</h2><div id="requestsContainer"><p>Loading your requests...</p></div></section>
+    <section class="portal-section"><h2>Trip Bookings</h2><p>All trip bookings, deposits and payments are now managed through SquadTrip. Use your SquadTrip confirmation to manage an existing booking.</p><a class="btn" href="/trips">Browse Trips &amp; Book with SquadTrip →</a></section>
 </div>
 <script type="module">
 import { supabase } from '/js/supabase-client.js';
@@ -106,250 +105,10 @@ if (user) {
     });
   }
 
-  const { data: customBookings, error: customBookingsError } = await supabase
-    .from('custom_bookings')
-    .select('custom_booking_id,status,total_amount,deposit_amount,amount_paid,balance_due,created_at,travel_quotes!inner(title,summary),travel_quote_options!inner(name,description)')
-    .order('created_at', { ascending: false });
-  const customBookingsContainer = document.getElementById('customBookingsContainer');
-  if (customBookingsError) {
-    console.error('Unable to load custom bookings:', customBookingsError.message);
-    customBookingsContainer.innerHTML = '<div class="request-card"><p>Your approved custom bookings are not available yet.</p></div>';
-  } else if (!customBookings || customBookings.length === 0) {
-    customBookingsContainer.innerHTML = '<div class="request-card"><p>When you approve a custom quote, your booking and payment status will appear here.</p></div>';
-  } else {
-    customBookingsContainer.innerHTML = customBookings.map(booking => {
-      const q = booking.travel_quotes || {};
-      const o = booking.travel_quote_options || {};
-      const paid = money(booking.amount_paid);
-      const balance = money(booking.balance_due);
-      const total = money(booking.total_amount);
-      const statusLabel = String(booking.status || 'awaiting_payment').replaceAll('_',' ');
-      const button = booking.balance_due > 0
-        ? '<a class="btn" style="margin-top:12px" href="/quote-checkout?booking=' + booking.custom_booking_id + '">' + (booking.amount_paid > 0 ? 'Pay Remaining Balance' : 'Complete Booking & Payment') + ' →</a>'
-        : '<span class="request-pill">Paid in full ✓</span>';
-      return '<div class="request-card"><div class="trip-header"><div><h3>' + escapeHtml(q.title || 'Custom TRV Booking') + '</h3><p>' + escapeHtml(o.name || '') + '</p></div><span class="status status-' + (booking.balance_due > 0 ? 'pending' : 'confirmed') + '">' + escapeHtml(statusLabel) + '</span></div><p>' + escapeHtml(o.description || q.summary || '') + '</p><div class="group-summary"><div class="group-stat"><strong>' + total + '</strong><span>Total</span></div><div class="group-stat"><strong>' + paid + '</strong><span>Paid</span></div><div class="group-stat"><strong>' + balance + '</strong><span>Balance</span></div></div>' + button + '</div>';
-    }).join('');
-  }
-
-  const { data: travelerPayments, error: travelerPaymentsError } = await supabase
-    .from('travel_group_member_payments')
-    .select('group_member_payment_id,membership_id,group_id,booking_id,kind,amount,currency,status,refunded_amount,scheduled_for,payment_number,paid_at,refunded_at,failure_code,failure_message')
-    .eq('user_id', user.id)
-    .order('scheduled_for', { ascending: true, nullsFirst: false });
-
-  if (travelerPaymentsError) console.error('Unable to load traveler payment schedule:', travelerPaymentsError.message);
-  const travelerPaymentsByMember = (travelerPayments || []).reduce((map, payment) => {
-    if (!map[payment.membership_id]) map[payment.membership_id] = [];
-    map[payment.membership_id].push(payment);
-    return map;
-  }, {});
-
-  const { data: groups, error: groupsError } = await supabase
-    .from('travel_groups')
-    .select('*, travel_group_members(*)')
-    .order('created_at', { ascending: false });
-  const groupsContainer = document.getElementById('groupsContainer');
-  if (groupsError) {
-    console.error('Unable to load travel groups:', groupsError.message);
-    groupsContainer.innerHTML = '<div class="group-card"><p>Your group details are not available yet.</p></div>';
-  } else if (!groups || groups.length === 0) {
-    groupsContainer.innerHTML = '<div class="group-card"><p>No travel groups are connected to this account yet.</p></div>';
-  } else {
-    groupsContainer.innerHTML = groups.map(group => {
-      const isLeader = group.leader_user_id === user.id;
-      const members = group.travel_group_members || [];
-      const joined = members.filter(member => member.status === 'joined').length;
-      const currentMember = members.find(member => member.user_id === user.id);
-      const memberRows = members.map(member => {
-        const label = member.display_name || member.invited_email || (member.role === 'leader' ? 'Group Leader' : 'Traveler');
-        const share = member.share_total == null ? 'Share not assigned' : money(member.share_paid) + ' of ' + money(member.share_total) + ' paid';
-        return '<div class="member-row"><div><strong>' + escapeHtml(label) + '</strong><small>' + escapeHtml(member.role) + ' · ' + escapeHtml(member.status) + '</small></div><div><strong>' + escapeHtml(member.share_status.replaceAll('_', ' ')) + '</strong><small>' + escapeHtml(share) + '</small></div></div>';
-      }).join('');
-      const inviteForm = isLeader ? '<form class="invite-form" data-group-id="' + group.group_id + '"><input name="display_name" maxlength="120" placeholder="Traveler name (optional)"><input name="invited_email" type="email" placeholder="Traveler email (optional)"><button type="submit">Create Invite Link</button></form><div class="invite-result" hidden><input readonly aria-label="Private invitation link"><button type="button" class="copy-invite">Copy</button></div><p class="group-message" aria-live="polite"></p>' : '';
-      const ownShare = currentMember ? '<div class="member-row"><div><strong>Your individual share</strong><small>' + escapeHtml(String(currentMember.share_status||'pending').replaceAll('_', ' ')) + '</small></div><div><strong>' + (currentMember.share_total == null ? 'Not assigned' : money(currentMember.share_total)) + '</strong><small>' + money(currentMember.share_paid) + ' paid · ' + money(Math.max(0,Number(currentMember.share_total||0)-Number(currentMember.share_paid||0))) + ' remaining</small></div></div>' : '';
-
-      const ownPayments = currentMember ? (travelerPaymentsByMember[currentMember.membership_id] || []) : [];
-      const nextPayable = ownPayments.find(payment => ['open','scheduled','failed','expired'].includes(payment.status));
-      const travelerPaymentRows = ownPayments.map(payment => {
-        const refunded = Number(payment.refunded_amount || 0);
-        const net = Math.max(0, Number(payment.amount || 0) - refunded);
-        const paid = ['succeeded','partially_refunded','refunded'].includes(payment.status);
-        const label = payment.kind === 'deposit' ? 'Traveler deposit' : 'Traveler payment ' + (payment.payment_number || '');
-        const dateText = payment.scheduled_for ? 'Due ' + escapeHtml(payment.scheduled_for) : (payment.paid_at ? 'Paid ' + new Date(payment.paid_at).toLocaleDateString() : '');
-        const canPay = nextPayable?.group_member_payment_id === payment.group_member_payment_id && payment.kind === 'installment';
-        let action = '';
-        if (paid) {
-          action = '<span class="pending-lbl">' + (refunded >= Number(payment.amount||0) ? 'Refunded' : refunded > 0 ? 'Partially refunded' : 'Paid') + '</span>';
-        } else if (payment.status === 'scheduled') {
-          action = '<span class="pending-lbl">' + (currentMember?.autopay_authorized ? 'Automatic charge scheduled' : 'Scheduled') + '</span>' + (canPay ? '<br><button class="pay-button traveler-pay-button" data-group-member-payment-id="' + payment.group_member_payment_id + '">Pay early</button>' : '');
-        } else if (payment.status === 'open') {
-          action = canPay
-            ? '<span class="pending-lbl">Checkout started</span><br><button class="pay-button traveler-pay-button" data-group-member-payment-id="' + payment.group_member_payment_id + '">Resume checkout</button>'
-            : '<span class="pending-lbl">Checkout started</span>';
-        } else if (payment.status === 'processing' || payment.status === 'pending') {
-          action = '<span class="pending-lbl">Processing</span>';
-        } else if (canPay) {
-          action = '<button class="pay-button traveler-pay-button" data-group-member-payment-id="' + payment.group_member_payment_id + '">Retry securely</button>';
-        } else {
-          action = '<span class="pending-lbl">' + escapeHtml(String(payment.status||'pending').replaceAll('_',' ')) + '</span>';
-        }
-        return '<div class="schedule-item"><div><span class="date">' + escapeHtml(label) + '</span><br><span style="font-size:12px;color:#999;">' + dateText + '</span></div><div style="text-align:right"><span class="amount ' + (paid ? 'done' : '') + '">' + money(net) + (paid && !refunded ? ' ✓' : '') + '</span>' + (refunded ? '<br><span style="font-size:11px;color:#777">Gross ' + money(payment.amount) + ' · Refunded ' + money(refunded) + '</span>' : '') + '<br>' + action + '</div></div>';
-      }).join('');
-      const paymentSchedule = group.separate_payments && currentMember
-        ? '<div class="section-title">Your traveler payment schedule</div>' + (travelerPaymentRows || '<p class="payment-message">Your traveler payment schedule will appear after your first required payment is confirmed.</p>') + (currentMember.autopay_authorized ? '<p class="payment-message"><strong>Automatic monthly payments are authorized.</strong> You can pay an installment early at any time before its automatic charge date. <a href="/update-payment-method" style="font-weight:800;color:#6b21a8">Update card for automatic payments →</a></p>' : '') + '<p class="group-message traveler-payment-message" aria-live="polite"></p>'
-        : '';
-
-      return '<div class="group-card"><div class="trip-header"><div><h3>' + escapeHtml(group.name) + '</h3><p>' + escapeHtml(group.group_type || 'Group travel') + '</p></div><span class="status status-confirmed">' + escapeHtml(group.status) + '</span></div><div class="group-summary"><div class="group-stat"><strong>' + (isLeader ? joined + (group.target_travelers ? ' / ' + group.target_travelers : '') : 'Joined') + '</strong><span>' + (isLeader ? 'Travelers joined' : 'Membership status') + '</span></div><div class="group-stat"><strong>' + (group.target_rooms || '—') + '</strong><span>Planned rooms</span></div><div class="group-stat"><strong>' + (group.separate_payments ? 'Individual' : 'Combined') + '</strong><span>Payment setup</span></div></div>' + (isLeader ? '<div class="section-title">Traveler status & shares</div>' + memberRows : '') + ownShare + paymentSchedule + inviteForm + '</div>';
-    }).join('');
-
-    document.querySelectorAll('.invite-form').forEach(form => {
-      form.addEventListener('submit', async event => {
-        event.preventDefault();
-        const button = form.querySelector('button');
-        const message = form.parentElement.querySelector('.group-message');
-        const result = form.parentElement.querySelector('.invite-result');
-        const values = new FormData(form);
-        button.disabled = true;
-        button.textContent = 'Creating...';
-        message.textContent = '';
-        const { data, error } = await supabase.functions.invoke('group-invite', {
-          body: {
-            group_id: form.dataset.groupId,
-            display_name: values.get('display_name'),
-            invited_email: values.get('invited_email')
-          }
-        });
-        if (error || !data?.join_url) {
-          message.textContent = 'The invitation could not be created. Please try again.';
-          button.disabled = false;
-          button.textContent = 'Create Invite Link';
-          return;
-        }
-        result.querySelector('input').value = data.join_url;
-        result.hidden = false;
-        message.textContent = 'Private link created. It expires in 14 days.';
-        button.disabled = false;
-        button.textContent = 'Create Another Link';
-      });
-    });
-    document.querySelectorAll('.copy-invite').forEach(button => {
-      button.addEventListener('click', async () => {
-        const input = button.parentElement.querySelector('input');
-        await navigator.clipboard.writeText(input.value);
-        button.textContent = 'Copied ✓';
-      });
-    });
-
-    document.querySelectorAll('.traveler-pay-button').forEach(button => {
-      button.addEventListener('click', async () => {
-        const card = button.closest('.group-card');
-        const message = card?.querySelector('.traveler-payment-message');
-        button.disabled = true;
-        const original = button.textContent;
-        button.textContent = 'Opening Stripe…';
-        if (message) message.textContent = '';
-        const {data,error} = await supabase.functions.invoke('create-group-member-payment-checkout', {
-          body: { group_member_payment_id: button.dataset.groupMemberPaymentId }
-        });
-        if (error || !data?.url) {
-          if (message) message.textContent = data?.error || error?.message || 'Traveler checkout could not be started.';
-          button.disabled = false;
-          button.textContent = original;
-          return;
-        }
-        location.assign(data.url);
-      });
-    });
-
-    const travelerResult = new URLSearchParams(location.search).get('traveler_payment');
-    if (travelerResult === 'success' || travelerResult === 'cancelled') {
-      const firstMessage = document.querySelector('.traveler-payment-message');
-      if (firstMessage) firstMessage.textContent = travelerResult === 'success'
-        ? 'Stripe returned successfully. TRV is confirming your traveler payment now.'
-        : 'The traveler payment was not completed. Your current schedule remains in My Trips.';
-    }
-  }
-
-  const { data: requests, error: requestsError } = await supabase
-    .from('travel_requests')
-    .select('*, travel_quotes(*, travel_quote_options(*), travel_quote_responses(*))')
-    .order('submitted_at', { ascending: false });
-
-  const requestsContainer = document.getElementById('requestsContainer');
-  if (requestsError) {
-    console.error('Unable to load travel requests:', requestsError.message);
-    requestsContainer.innerHTML = '<div class="request-card"><p>Your request history is not available yet.</p></div>';
-  } else if (!requests || requests.length === 0) {
-    requestsContainer.innerHTML = '<div class="request-card"><p>No travel requests are connected to this account yet.</p></div>';
-  } else {
-    requestsContainer.innerHTML = requests.map(request => {
-      const quotes = (request.travel_quotes || []).filter(quote => quote.status !== 'draft' && quote.status !== 'withdrawn');
-      const quoteHtml = quotes.map(quote => {
-        const existingResponse = (quote.travel_quote_responses || [])[0];
-        const options = (quote.travel_quote_options || []).sort((a, b) => a.sort_order - b.sort_order);
-        const optionsHtml = options.map(option => '<div class="quote-option"><strong>' + escapeHtml(option.name) + '</strong><p>' + escapeHtml(option.description || '') + '</p><p><strong>' + money(option.total_amount) + '</strong>' + (option.deposit_amount ? ' · Deposit ' + money(option.deposit_amount) : '') + '</p></div>').join('');
-        const reviewLink = '<a class="btn" style="margin-top:12px" href="/proposal?quote=' + quote.quote_id + '">View Full Proposal →</a>';
-        return '<div class="quote-card"><strong>' + escapeHtml(quote.title) + '</strong><p>' + escapeHtml(quote.summary || '') + '</p>' + (existingResponse ? '<p class="request-pill">Response: ' + escapeHtml(existingResponse.decision.replaceAll('_', ' ')) + '</p>' : '') + optionsHtml + reviewLink + '</div>';
-      }).join('');
-      const requestTypes = (request.request_types || []).map(type => '<span class="request-pill">' + escapeHtml(type) + '</span>').join('');
-      return '<div class="request-card"><div class="trip-header"><div><h3>' + escapeHtml(request.destination || 'Travel Request') + '</h3><p>Submitted ' + new Date(request.submitted_at).toLocaleDateString() + '</p></div><span class="status status-pending">' + escapeHtml(request.status.replaceAll('_', ' ')) + '</span></div><div class="request-meta">' + requestTypes + '</div>' + quoteHtml + '</div>';
-    }).join('');
-
-  }
-
-  const { data: bookings, error: bookingsError } = await supabase.from('bookings').select('*, trips(*), booking_payments(*)').eq('user_id', user.id).order('created_at', { ascending: false });
-  const container = document.getElementById('tripsContainer');
-
-if (bookingsError) {
-    console.error('Unable to load trips:', bookingsError.message);
-    container.innerHTML = '<div class="no-trips"><h2>We could not load your trips</h2><p>Please refresh the page. If this continues, contact The Real Vacations for help.</p></div>';
-} else if (!bookings || bookings.length === 0) {
-    container.innerHTML = '<div class="no-trips"><h2>No trips booked yet</h2><p>Browse our curated group experiences and book your next adventure.</p><a href="/trips" class="btn">Explore Trips →</a></div>';
-} else {
-    let html = '';
-    for (const b of bookings) {
-        const trip = b.trips || {};
-        const pct = b.total_amount > 0 ? Math.round((b.amount_paid / b.total_amount) * 100) : 0;
-        const sc = b.status === 'confirmed' ? 'confirmed' : b.status === 'overdue' ? 'overdue' : 'pending';
-        const tripDate = new Date(trip.dates_start); const now = new Date(); const diff = tripDate - now;
-        const days = Math.max(0, Math.floor(diff / 86400000)); const hrs = Math.max(0, Math.floor((diff % 86400000) / 3600000));
-        const payments = (b.booking_payments || []).sort((a,b) => new Date(a.scheduled_for) - new Date(b.scheduled_for));
-        const payable = payments.find(p => ['scheduled','failed','cancelled'].includes(p.status));
-        const paymentsHtml = payments.map(p => {
-            const isDone = p.status === 'succeeded';
-            const label = p.kind === 'pay_in_full' ? 'Pay in full' : p.kind === 'deposit' ? 'Deposit' : 'Payment ' + (p.payment_number || '');
-            const canPay = payable?.payment_id === p.payment_id;
-            const action = isDone
-              ? '<span class="pending-lbl">Paid</span>'
-              : p.status === 'scheduled'
-                ? '<span class="pending-lbl">Automatic charge scheduled</span>' + (canPay ? '<br><button class="pay-button" data-payment-id="' + p.payment_id + '">Pay early</button>' : '')
-                : canPay ? '<button class="pay-button" data-payment-id="' + p.payment_id + '">Retry securely</button>' : '<span class="pending-lbl">' + escapeHtml(p.status.replaceAll('_', ' ')) + '</span>';
-            return '<div class="schedule-item"><div><span class="date">' + escapeHtml(label) + '</span><br><span style="font-size:12px;color:#999;">Due ' + escapeHtml(p.scheduled_for) + '</span></div><div style="text-align:right"><span class="amount ' + (isDone ? 'done' : '') + '">' + money(p.scheduled_amount) + (isDone ? ' ✓' : '') + '</span><br>' + action + '</div></div>';
-        }).join('');
-        html += '<div class="trip-card"><div class="trip-header"><h2>' + escapeHtml(trip.title) + '</h2><span class="status status-' + sc + '">' + escapeHtml(b.status.toUpperCase()) + '</span></div>' +
-            (diff > 0 ? '<div class="countdown-strip"><h3>Trip starts in</h3><div class="countdown-nums"><div class="cd-box"><span class="n">' + days + '</span><span class="l">Days</span></div><div class="cd-box"><span class="n">' + hrs + '</span><span class="l">Hours</span></div></div></div>' : '') +
-            '<div class="progress-section"><div class="progress-labels"><span>$' + (b.amount_paid / 100).toFixed(2) + ' paid</span><span>$' + (b.total_amount / 100).toFixed(2) + ' total</span></div><div class="progress-bar"><div class="progress-fill" style="width:' + pct + '%"></div></div><div class="progress-labels"><span>' + pct + '% complete</span><span>Balance: $' + (b.balance_due / 100).toFixed(2) + '</span></div>' + (b.payment_plan === 'installments' ? '<p style="font-size:13px;color:#6b21a8;margin-top:10px"><strong>Automatic monthly payments</strong> · Final balance due ' + escapeHtml(b.final_payment_deadline) + ' (60 days before departure) · <a href="/update-payment-method" style="font-weight:800;color:#6b21a8">Update card →</a></p>' : '') + '</div>' +
-            (paymentsHtml ? '<div class="section-title">Payments</div>' + paymentsHtml : '') +
-            '<p class="payment-message" aria-live="polite"></p></div>';
-    }
-    container.innerHTML = html;
-    document.querySelectorAll('.pay-button').forEach(button => {
-      button.addEventListener('click', async () => {
-        const message = button.closest('.trip-card').querySelector('.payment-message');
-        button.disabled = true;
-        button.textContent = 'Opening Stripe…';
-        message.textContent = '';
-        const { data, error } = await supabase.functions.invoke('create-checkout-session', {body:{payment_id:button.dataset.paymentId}});
-        if (error || !data?.url) {
-          message.textContent = data?.error || 'Checkout could not be started. Please try again.';
-          button.disabled = false;
-          button.textContent = 'Pay securely';
-          return;
-        }
-        location.assign(data.url);
-      });
-    });
-}
+  const { data: requests, error: requestsError } = await supabase.from('travel_requests')
+    .select('destination,status,submitted_at,request_types').eq('user_id', user.id).order('submitted_at', { ascending: false });
+  const container = document.getElementById('requestsContainer');
+  container.innerHTML = requestsError ? '<p>Your inquiry history could not be loaded.</p>' : (requests || []).map(request => '<div class="request-card"><h3>' + escapeHtml(request.destination || 'Travel Inquiry') + '</h3><p>' + escapeHtml((request.request_types || []).join(', ')) + '</p><p>' + escapeHtml(request.status) + '</p></div>').join('') || '<p>No inquiries linked to this account yet.</p>';
 }
 </script>
 </body>

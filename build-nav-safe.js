@@ -42,17 +42,15 @@ function processHTML(filePath) {
 
   // Install Travelpayouts Drive only on public-facing pages.
   // Never allow affiliate click rewriting inside admin, account, auth,
-  // proposal, checkout, payment, supplier, host, or member workflows.
+  // trip-booking handoffs, supplier, host, or member workflows.
   const fileName = path.basename(filePath).toLowerCase();
   const driveExcluded = new Set([
     'admin.html','admin-login.html','dashboard.html',
     'login.html','signup.html','forgot-password.html','reset-password.html',
-    'book-trip.html','join-group.html','group-deposit.html',
+    'trips.html','trip.html',
     'account-confirmed.html','my-trips.html','member-profile.html','member-book.html',
-    'proposal.html','quote-checkout.html','custom-payment-result.html','payment-result.html',
-    'request-payment-result.html','request-received.html','request-travel.html',
+    'request-received.html','request-travel.html',
     'supplier-portal.html','host.html','host-center.html','host-profile.html',
-    'update-payment-method.html'
   ]);
   if (!driveExcluded.has(fileName) && !content.includes('https://emrld.ltd/MzA4Njkz.js?t=308693')) {
     content = content.replace('</head>', driveScript + '\n</head>');
