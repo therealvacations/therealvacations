@@ -189,7 +189,7 @@ async function submitQuoteSelection(req,res){
   const {data:newOption,error:newOptionError}=await admin.from('travel_quote_options').insert({
     quote_id:newQuote.quote_id,
     name:'Custom Quote — Client Selection',
-    description:'Built from the traveler's selected components. Pending TRV verification.',
+    description:"Built from the traveler's selected components. Pending TRV verification.",
     sort_order:0,
     total_amount:0,
     deposit_amount:null,
