@@ -32,24 +32,8 @@
     </section>
   </main>
 <script>
-(function(){
-  var mode=new URLSearchParams(location.search).get('mode')||'inquiry';
-  var title=document.getElementById('requestTitle');
-  var body=document.getElementById('requestBody');
-  var primary=document.getElementById('requestPrimary');
-  var secondary=document.getElementById('requestSecondary');
-  if(mode==='secured'){
-    title.textContent='Your TRV travel request is secured.';
-    body.innerHTML='<p>The planning is moving now. Your request is with The Real Vacations and is <strong>awaiting live supplier confirmation</strong>.</p><p>We’ll confirm availability and final details with the applicable airline, hotel or resort, rental-car company, cruise line, attraction, or other supplier. Once confirmed, TRV will complete the authorized next steps and send your official confirmation details.</p><p style="font-size:13px;color:#85778f"><strong>Important:</strong> Individual supplier reservations are not confirmed until you receive written confirmation from The Real Vacations.</p>';
-    primary.href='/my-trips';primary.textContent='Open My TRV Account';
-    secondary.href='/request-travel';secondary.textContent='View Request Travel';
-  }else{
-    title.textContent='TRV received your planning request.';
-    body.innerHTML='<p>Your information has been saved in the TRV system for review and proposal development.</p><p>TRV will follow up using the contact details you provided. This submission is a planning inquiry and is <strong>not yet a confirmed supplier reservation</strong>.</p><p style="font-size:13px;color:#85778f">If you create a TRV account using the same email address, this request will attach to your account automatically.</p>';
-    primary.href='/signup';primary.textContent='Create My TRV Account';
-    secondary.href='/trips';secondary.textContent='Explore Group Trips';
-  }
-})();
+document.getElementById('requestTitle').textContent='TRV received your travel inquiry.';
+document.getElementById('requestBody').innerHTML='<p>We will follow up using the contact details you provided. This inquiry is not a reservation or payment authorization.</p><p>All trip bookings, deposits and payments are handled through SquadTrip.</p>';
 </script>
 </body>
 </html>

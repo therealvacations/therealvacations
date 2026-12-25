@@ -1,6 +1,6 @@
 import { supabase } from './supabase-client.js'
 
-const state = { user: null, permissions: null, trips: [], resources: [], posts: [], packages: [], addons: [], settings: null }
+const state = { user: null, permissions: null, trips: [], resources: [], posts: [], settings: null }
 const BRANDING_DEFAULTS = {
   logo_url: '/newtrv180x180no bckgrd logo favi.jpg',
   site_name: 'The Real Vacations',
@@ -42,7 +42,7 @@ const HOME_DEFAULTS = {
   ],
   faq_heading: "Questions? We've Got Answers",
   faqs: [
-    { question: 'How do deposits and payment plans work?', answer: "Each trip or quote shows the payment options available for that specific booking. TRV deposits or installment plans appear only when configured in Admin; otherwise checkout shows the applicable pay-in-full or eligible Stripe payment options." },
+    { question: 'How do deposits and payment plans work?', answer: "SquadTrip handles trip bookings, deposits and payment plans. Follow the SquadTrip booking link on your trip listing for current options." },
     { question: 'How does Spin & Save work?', answer: 'Spin & Save uses the live TRV prize wheel. The server issues the result, and eligible prize codes are emailed after you opt in. Codes are subject to expiration, trip restrictions, inventory, and availability.' },
     { question: 'Can I travel solo or do I need a group?', answer: 'You can absolutely travel solo. Our group experiences are a great way to meet new people while enjoying the comfort of a fully planned trip.' },
     { question: "What's included in the trip price?", answer: 'Each trip page clearly lists its inclusions. Packages may include accommodations, transportation, activities, event tickets, and on-trip support.' },
@@ -96,8 +96,6 @@ const showMessage = (message, type = 'success') => {
 
 const slugify = (value) => String(value || '').toLowerCase().trim()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-const cents = (value) => Math.round((Number(value) || 0) * 100)
-const dollars = (value) => ((Number(value) || 0) / 100).toFixed(2)
 
 function setTab(name) {
   $$('.admin-tab').forEach((button) => button.classList.toggle('active', button.dataset.tab === name))
@@ -110,63 +108,6 @@ function resetTripForm() {
   $('#tripStatus').value = 'draft'
   $('#tripSortOrder').value = '0'
   $('#tripFormTitle').textContent = 'Add Group Trip'
-  ensureTripAddonsField()
-  if ($('#tripAddons')) $('#tripAddons').value = ''
-}
-
-function parsePackages(value) {
-  return String(value || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line, index) => {
-    const [code, name, total, deposit, description = ''] = line.split('|').map((part) => part.trim())
-    if (!code || !name || cents(total) <= 0 || cents(deposit) <= 0 || cents(deposit) > cents(total)) {
-      throw new Error(`Package line ${index + 1} must be: code | name | total dollars | deposit dollars | description`)
-    }
-    return { code: slugify(code), name, total_amount: cents(total), deposit_amount: cents(deposit), description: description || null, currency: 'usd', is_active: true, sort_order: index + 1 }
-  })
-}
-
-function parseAddons(value) {
-  return String(value || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line, index) => {
-    const [code, name, amount, perPerson = 'yes', timing = 'due_today', description = ''] = line.split('|').map((part) => part.trim())
-    const amountCents = cents(amount)
-    if (!code || !name || amountCents <= 0) {
-      throw new Error(`Add-on line ${index + 1} must be: code | name | price dollars | yes/no | due_today/add_to_total | description`)
-    }
-    return {
-      code: slugify(code),
-      name,
-      amount: amountCents,
-      per_person: !/^(no|false|0)$/i.test(perPerson),
-      charge_timing: timing === 'add_to_total' ? 'add_to_total' : 'due_today',
-      description: description || null,
-      currency: 'usd',
-      is_active: true,
-      sort_order: index + 1,
-    }
-  })
-}
-
-function addonsForTrip(tripId) {
-  return state.addons.filter((item) => item.trip_id === tripId && item.is_active)
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map((item) => `${item.code} | ${item.name} | ${dollars(item.amount)} | ${item.per_person ? 'yes' : 'no'} | ${item.charge_timing || 'due_today'} | ${item.description || ''}`)
-    .join('\n')
-}
-
-function ensureTripAddonsField() {
-  if ($('#tripAddons')) return
-  const packageField = $('#tripPackages')?.closest('.field')
-  if (!packageField) return
-  const wrapper = document.createElement('div')
-  wrapper.className = 'field full'
-  wrapper.innerHTML = '<label for="tripAddons">Optional Trip Add-Ons</label><textarea id="tripAddons" placeholder="meet-greet | Meet & Greet VIP Experience | 399 | yes | due_today | Photo opportunity + backstage access"></textarea><p class="hint">Optional. One per line: code | name | price dollars | per person (yes/no) | charge timing (due_today/add_to_total) | description. Leave blank if no add-on is confirmed.</p>'
-  packageField.insertAdjacentElement('afterend', wrapper)
-}
-
-function packagesForTrip(tripId) {
-  return state.packages.filter((item) => item.trip_id === tripId && item.is_active)
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map((item) => `${item.code} | ${item.name} | ${dollars(item.total_amount)} | ${dollars(item.deposit_amount)} | ${item.description || ''}`)
-    .join('\n')
 }
 
 function renderTrips() {
@@ -219,9 +160,6 @@ function editTrip(id) {
   $('#tripItinerary').value = Array.isArray(trip.itinerary)
     ? trip.itinerary.map((item) => typeof item === 'string' ? item : `${item.title || item.day || ''}: ${item.description || item.details || ''}`.trim()).join('\n')
     : ''
-  $('#tripPackages').value = packagesForTrip(trip.trip_id)
-  ensureTripAddonsField()
-  if ($('#tripAddons')) $('#tripAddons').value = addonsForTrip(trip.trip_id)
   $('#tripForm').scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
@@ -236,9 +174,6 @@ async function saveTrip(event) {
   event.preventDefault()
   const button = $('#saveTripButton'); button.disabled = true
   try {
-    const packageRows = parsePackages($('#tripPackages').value)
-    ensureTripAddonsField()
-    const addonRows = parseAddons($('#tripAddons')?.value || '')
     const itinerary = $('#tripItinerary').value.split('\n').map((line) => line.trim()).filter(Boolean)
     const payload = {
       title: $('#tripTitle').value.trim(),
@@ -263,8 +198,6 @@ async function saveTrip(event) {
       status: $('#tripStatus').value,
       is_featured: $('#tripFeatured').checked,
       sort_order: Number($('#tripSortOrder').value) || 0,
-      total_cost: packageRows.length ? Math.min(...packageRows.map((item) => item.total_amount)) : 0,
-      deposit_amount: packageRows.length ? Math.min(...packageRows.map((item) => item.deposit_amount)) : 0,
     }
     if (!payload.title || !payload.slug || !payload.dates_start || !payload.dates_end || !payload.location) throw new Error('Title, dates, and location are required.')
     if (payload.dates_end < payload.dates_start) throw new Error('End date cannot be before start date.')
@@ -276,40 +209,11 @@ async function saveTrip(event) {
       if (result.error) throw result.error
       trip = result.data
     } else {
-      const result = await supabase.from('trips').insert(payload).select('trip_id').single()
+      const result = await supabase.from('trips').insert({ ...payload, total_cost: 0, deposit_amount: 0 }).select('trip_id').single()
       if (result.error) throw result.error
       trip = result.data
     }
 
-    const existing = state.packages.filter((item) => item.trip_id === trip.trip_id)
-    const incomingCodes = new Set(packageRows.map((item) => item.code))
-    const removedPackageIds = existing.filter((item) => !incomingCodes.has(item.code)).map((item) => item.package_id)
-    if (removedPackageIds.length) {
-      const { error } = await supabase.from('trip_packages').update({ is_active: false }).in('package_id', removedPackageIds)
-      if (error) throw error
-    }
-    if (packageRows.length) {
-      const { error: packageError } = await supabase.from('trip_packages').upsert(
-        packageRows.map((item) => ({ ...item, trip_id: trip.trip_id })),
-        { onConflict: 'trip_id,code' }
-      )
-      if (packageError) throw packageError
-    }
-
-    const existingAddons = state.addons.filter((item) => item.trip_id === trip.trip_id)
-    const incomingAddonCodes = new Set(addonRows.map((item) => item.code))
-    const removedAddonIds = existingAddons.filter((item) => !incomingAddonCodes.has(item.code)).map((item) => item.addon_id)
-    if (removedAddonIds.length) {
-      const { error: addonDisableError } = await supabase.from('trip_addons').update({ is_active: false }).in('addon_id', removedAddonIds)
-      if (addonDisableError) throw addonDisableError
-    }
-    if (addonRows.length) {
-      const { error: addonError } = await supabase.from('trip_addons').upsert(
-        addonRows.map((item) => ({ ...item, trip_id: trip.trip_id })),
-        { onConflict: 'trip_id,code' }
-      )
-      if (addonError) throw addonError
-    }
     showMessage(id ? 'Trip updated.' : 'Trip added.'); resetTripForm(); await loadAll()
   } catch (error) { showMessage(error.message || 'Trip could not be saved.', 'error') }
   finally { button.disabled = false }
@@ -659,64 +563,11 @@ async function loadCustomInvoices() {
       const refunded=Number(p.refunded_amount||0), net=Math.max(0,Number(p.amount||0)-refunded)
       return '<div style="padding:8px 0;border-top:1px solid #ece5f3;font-size:12px"><strong>'+String(p.kind||'payment').replaceAll('_',' ')+'</strong> · '+money(net)+' net · '+esc(p.status||'')+(refunded?'<br><span class="hint">Gross '+money(p.amount)+' · Refunded '+money(refunded)+'</span>':'')+'<br><span class="hint">'+esc(when)+(p.stripe_payment_intent_id?' · '+esc(p.stripe_payment_intent_id):'')+'</span></div>'
     }).join('') : '<p class="hint" style="margin-top:10px">No Stripe payment attempts recorded yet.</p>'
-    const snap=b.selection_snapshot||{};
-    const planHtml=Number(b.amount_paid||0)===0
-      ? '<details style="margin-top:14px;border-top:1px solid #ece5f3;padding-top:12px"><summary style="cursor:pointer;font-weight:800;color:#4A1D6A">Set / Update Payment Plan</summary><div class="custom-payment-plan" data-booking-id="'+esc(b.custom_booking_id)+'" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px">'+
-        '<label class="field"><span>Trip total</span><input data-key="trip_base_amount" type="number" step="0.01" value="'+((Number(snap.trip_base_amount||0))/100).toFixed(2)+'"></label>'+
-        '<label class="field"><span>Travel down payment</span><input data-key="travel_down_payment_amount" type="number" step="0.01" value="'+((Number(snap.travel_down_payment_amount||0))/100).toFixed(2)+'"></label>'+
-        '<label class="field"><span>Extended Payment Processing</span><input data-key="extended_payment_processing_amount" type="number" step="0.01" value="'+((Number(snap.extended_payment_processing_amount||0))/100).toFixed(2)+'"></label>'+
-        '<label class="field"><span>Due now</span><input data-key="due_now_amount" type="number" step="0.01" value="'+((Number(snap.due_now_amount||0))/100).toFixed(2)+'"></label>'+
-        '<label class="field"><span>Next payment date</span><input data-key="next_payment_date" type="date" value="'+esc(snap.next_payment_date||'')+'"></label>'+
-        '<label class="field"><span>Next payment</span><input data-key="next_payment_amount" type="number" step="0.01" value="'+((Number(snap.next_payment_amount||0))/100).toFixed(2)+'"></label>'+
-        '<label class="field"><span>Final balance date</span><input data-key="final_balance_due_date" type="date" value="'+esc(snap.final_balance_due_date||'')+'"></label>'+
-        '<label class="field"><span>Final balance</span><input data-key="final_balance_amount" type="number" step="0.01" value="'+((Number(snap.final_balance_amount||0))/100).toFixed(2)+'"></label>'+
-        '<label class="field" style="grid-column:1/-1"><span>Secure external payment link</span><input data-key="external_payment_url" type="url" value="'+esc(snap.external_payment_url||'')+'" placeholder="https://..."></label>'+
-        '<div style="grid-column:1/-1"><button class="primary-button save-custom-payment-plan" type="button">Save Payment Plan</button><span class="hint custom-payment-plan-message" style="margin-left:10px"></span></div>'+
-        '</div></details>'
-      : '<p class="hint" style="margin-top:12px">Payment plan is locked because a payment is already recorded.</p>';
-    return '<article class="admin-record"><div class="record-heading"><div><h3>'+esc(name)+'</h3><p>'+esc(quote.title||req.destination||'Custom quote')+(opt.name?' · '+esc(opt.name):'')+'</p></div><span class="status-badge '+esc(b.status||'')+'">'+esc(String(b.status||'').replaceAll('_',' '))+'</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0"><div><span class="hint">Invoice total</span><br><strong>'+money(b.total_amount)+'</strong></div><div><span class="hint">Deposit</span><br><strong>'+(b.deposit_amount?money(b.deposit_amount):'—')+'</strong></div><div><span class="hint">Paid</span><br><strong>'+money(b.amount_paid)+'</strong></div><div><span class="hint">Balance</span><br><strong>'+money(b.balance_due)+'</strong></div></div><p class="record-summary">'+esc(req.requester_email||'')+(req.destination?' · '+esc(req.destination):'')+'</p>'+paymentRows+planHtml+'<div class="record-actions" style="margin-top:12px"><a class="secondary-button" href="/proposal?quote='+encodeURIComponent(b.quote_id)+'" target="_blank" rel="noopener" style="text-decoration:none">Open Approved Proposal</a></div></article>'
+    return '<article class="admin-record"><div class="record-heading"><div><h3>'+esc(name)+'</h3><p>'+esc(quote.title||req.destination||'Custom quote')+(opt.name?' · '+esc(opt.name):'')+'</p></div><span class="status-badge '+esc(b.status||'')+'">'+esc(String(b.status||'').replaceAll('_',' '))+'</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0"><div><span class="hint">Invoice total</span><br><strong>'+money(b.total_amount)+'</strong></div><div><span class="hint">Deposit</span><br><strong>'+(b.deposit_amount?money(b.deposit_amount):'—')+'</strong></div><div><span class="hint">Paid</span><br><strong>'+money(b.amount_paid)+'</strong></div><div><span class="hint">Balance</span><br><strong>'+money(b.balance_due)+'</strong></div></div><p class="record-summary">'+esc(req.requester_email||'')+(req.destination?' · '+esc(req.destination):'')+'</p>'+paymentRows+'</article>'
   }).join('')
 
   sections.push('<div><h2 style="font-size:18px;margin:0 0 12px">Custom Quote Bookings</h2>'+(customHtml||'<div class="empty-state">No approved custom quote invoices yet.</div>')+'</div>')
   box.innerHTML = sections.join('')
-  box.querySelectorAll('.save-custom-payment-plan').forEach(button=>{
-    button.addEventListener('click',async()=>{
-      const form=button.closest('.custom-payment-plan');
-      const message=form?.querySelector('.custom-payment-plan-message');
-      if(!form)return;
-      const get=(key)=>form.querySelector('[data-key="'+key+'"]')?.value||'';
-      const dollars=(key)=>Math.round(Number(get(key)||0)*100);
-      button.disabled=true; button.textContent='Saving…'; if(message)message.textContent='';
-      try{
-        const {data:{session}}=await supabase.auth.getSession();
-        if(!session?.access_token) throw new Error('Admin session expired. Please sign in again.');
-        const response=await fetch('/api/admin-configure-custom-payment',{
-          method:'POST',
-          headers:{'content-type':'application/json','authorization':'Bearer '+session.access_token},
-          body:JSON.stringify({
-            custom_booking_id:form.dataset.bookingId,
-            trip_base_amount:dollars('trip_base_amount'),
-            travel_down_payment_amount:dollars('travel_down_payment_amount'),
-            extended_payment_processing_amount:dollars('extended_payment_processing_amount'),
-            due_now_amount:dollars('due_now_amount'),
-            next_payment_date:get('next_payment_date'),
-            next_payment_amount:dollars('next_payment_amount'),
-            final_balance_due_date:get('final_balance_due_date'),
-            final_balance_amount:dollars('final_balance_amount'),
-            external_payment_url:get('external_payment_url')
-          })
-        });
-        const data=await response.json().catch(()=>({}));
-        if(!response.ok) throw new Error(data.error||'Payment plan could not be saved.');
-        if(message)message.textContent='Payment plan saved.';
-        await loadCustomInvoices();
-      }catch(error){
-        if(message)message.textContent=error.message||'Payment plan could not be saved.';
-      }finally{
-        button.disabled=false; button.textContent='Save Payment Plan';
-      }
-    });
-  });
 }
 
 
@@ -887,21 +738,18 @@ async function verifyStripeConnection() {
 }
 
 async function loadAll() {
-  const [tripsResult, packagesResult, addonsResult, resourcesResult, postsResult, settingsResult] = await Promise.all([
+  const [tripsResult, resourcesResult, postsResult, settingsResult] = await Promise.all([
     supabase.from('trips').select('*').order('dates_start', { ascending: false }),
-    supabase.from('trip_packages').select('*').order('sort_order'),
-    supabase.from('trip_addons').select('*').order('sort_order'),
     supabase.from('resources').select('*').order('category').order('sort_order'),
     supabase.from('blog_posts').select('*').order('created_at', { ascending: false }),
     supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
   ])
-  const failed = [tripsResult, packagesResult, addonsResult, resourcesResult, postsResult, settingsResult].find((result) => result.error)
+  const failed = [tripsResult, resourcesResult, postsResult, settingsResult].find((result) => result.error)
   if (failed) return showMessage(failed.error.message, 'error')
-  state.trips = tripsResult.data || []; state.packages = packagesResult.data || []; state.addons = addonsResult.data || []; state.resources = resourcesResult.data || []; state.posts = postsResult.data || []; state.settings = settingsResult.data
+  state.trips = tripsResult.data || []; state.resources = resourcesResult.data || []; state.posts = postsResult.data || []; state.settings = settingsResult.data
   renderTrips(); renderResources(); renderPosts(); renderBrandingSettings(); renderPageHeadings(); renderHomeSettings(); renderAboutSettings(); renderContactSettings(); await loadCustomInvoices()
 }
 
-ensureTripAddonsField()
 
 async function initialize() {
   const { data: { session } } = await supabase.auth.getSession()

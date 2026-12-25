@@ -58,7 +58,7 @@ async function finishAuthCallback(){
       ? 'Your TRV login email was confirmed successfully.'
       : 'Account confirmed successfully. You are signed in and ready to continue.';
     btn.href=next;
-    btn.textContent=next.startsWith('/book-trip')?'Continue Booking':(next==='/member-profile'?'Return to My Profile':'Continue to My Trips');
+    btn.textContent=next==='/member-profile'?'Return to My Profile':'Continue to My Account';
   }else{
     status.textContent='Your confirmation was accepted. Sign in to continue to your TRV account.';
     btn.href='/login?next='+encodeURIComponent(next);

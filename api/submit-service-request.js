@@ -20,10 +20,6 @@ function normalizeBody(req) {
   return { ...raw, services_needed: services };
 }
 
-function truthy(value) {
-  return ['yes','true','1','on'].includes(clean(value).toLowerCase());
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -39,68 +35,22 @@ export default async function handler(req, res) {
   try {
     const body = normalizeBody(req);
     const serviceType = clean(body.service_type) || 'website-service-request';
-    const bookingFlow = ['travel-request', 'custom-trip'].includes(serviceType);
 
     const supabase = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
     let authenticatedUser = null;
-    let savedMethod = null;
-
-    if (bookingFlow) {
-      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-      if (!token) return res.status(401).json({ error: 'Sign in to your TRV account before securing this booking request.' });
-
+    // An optional member token links an inquiry, never authorizes a payment.
+    const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (token) {
       const { data: authData, error: authError } = await supabase.auth.getUser(token);
-      authenticatedUser = authData?.user || null;
-      if (authError || !authenticatedUser?.email) {
-        return res.status(401).json({ error: 'Your TRV sign-in expired. Please sign in again.' });
-      }
-
-      const { data: method, error: methodError } = await supabase
-        .from('user_payment_methods')
-        .select('method_id,stripe_payment_method_id,stripe_customer_id,last4,brand,exp_month,exp_year')
-        .eq('user_id', authenticatedUser.id)
-        .eq('is_default', true)
-        .not('stripe_payment_method_id', 'is', null)
-        .limit(1)
-        .maybeSingle();
-
-      if (methodError || !method?.stripe_payment_method_id) {
-        return res.status(422).json({ error: 'Add a secure payment method to your TRV account before securing this booking request.' });
-      }
-      savedMethod = method;
-
-      if (!truthy(body.supplier_confirmation_acknowledged) ||
-          !truthy(body.payment_authorization_acknowledged)) {
-        return res.status(422).json({ error: 'Please accept the supplier-confirmation and payment authorization terms.' });
-      }
-      if (clean(body.authorization_signer_name).length < 2) {
-        return res.status(422).json({ error: 'Type your full legal name as your electronic signature.' });
-      }
-      const expedited=/within-72-hours|within-5-days/i.test(clean(body.urgency));
-      if (serviceType === 'custom-trip' && expedited) {
-        return res.status(422).json({
-          error: 'Full custom/group planning is not available through the expedited path. For travel within 5 days, choose Flight, Hotel, and/or Rental Car from Request Travel.'
-        });
-      }
-      if (expedited && !truthy(body.expedited_fee_acknowledged)) {
-        return res.status(422).json({ error: 'Please acknowledge the expedited-service fee policy for last-minute travel.' });
-      }
-      if (expedited) {
-        const allowed=new Set(['Flight','Hotel','Rental Car']);
-        const disallowed=(body.services_needed||[]).map(clean).filter(Boolean).filter(service=>!allowed.has(service));
-        if (disallowed.length) {
-          return res.status(422).json({
-            error: 'Expedited requests are limited to Flight, Hotel, and Rental Car. Choose Standard for cruise, tickets/attractions, or full custom/group planning.'
-          });
-        }
-      }
+      if (authError || !authData?.user?.email) return res.status(401).json({ error: 'Your sign-in expired. Please sign in again.' });
+      authenticatedUser = authData.user;
     }
 
     const submittedEmail = clean(body.email).toLowerCase();
-    const email = bookingFlow ? clean(authenticatedUser.email).toLowerCase() : submittedEmail;
+    const email = authenticatedUser ? clean(authenticatedUser.email).toLowerCase() : submittedEmail;
     const fullName = clean(body.full_name);
     const { first, last } = splitName(fullName);
     const requestTypes = serviceType === 'travel-request' && body.services_needed.length
@@ -190,15 +140,6 @@ export default async function handler(req, res) {
       traveler_details: clean(body.traveler_details) || null,
       company_name: clean(body.company_name) || null,
       artist_or_group: clean(body.artist_or_group) || null,
-      supplier_confirmation_acknowledged: clean(body.supplier_confirmation_acknowledged) || null,
-      payment_authorization_acknowledged: clean(body.payment_authorization_acknowledged) || null,
-      expedited_fee_acknowledged: clean(body.expedited_fee_acknowledged) || null,
-      payment_method_summary: savedMethod ? {
-        brand: savedMethod.brand || null,
-        last4: savedMethod.last4 || null,
-        exp_month: savedMethod.exp_month || null,
-        exp_year: savedMethod.exp_year || null,
-      } : null,
       services_needed: body.services_needed,
       service_details: serviceDetails,
     };
@@ -220,7 +161,7 @@ export default async function handler(req, res) {
       traveler_count: travelerCount,
       urgency: clean(body.urgency) || null,
       is_group_request: travelerCount ? travelerCount > 1 : false,
-      service_fee_status: truthy(body.expedited_fee_acknowledged) ? 'accepted' : 'not_answered',
+      service_fee_status: 'not_answered',
       status: 'received',
       answers,
       submitted_at: new Date().toISOString(),
@@ -231,28 +172,7 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Unable to save request.' });
     }
 
-    if (bookingFlow) {
-      const sourceIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim().slice(0,120) || null;
-      const { error: acceptanceError } = await supabase.rpc('record_travel_request_authorization', {
-        p_request_id: inserted.request_id,
-        p_user_id: authenticatedUser.id,
-        p_method_id: savedMethod.method_id,
-        p_signer_name: clean(body.authorization_signer_name),
-        p_supplier_confirmation_authorized: true,
-        p_payment_after_confirmation_authorized: true,
-        p_expedited_fee_acknowledged: truthy(body.expedited_fee_acknowledged),
-        p_terms_version: '2026-09-travel-request-v1',
-        p_source_ip: sourceIp,
-        p_user_agent: String(req.headers['user-agent'] || '').slice(0,500) || null,
-      });
-      if (acceptanceError) {
-        console.error('Travel request authorization failed', acceptanceError);
-        await supabase.from('travel_requests').delete().eq('request_id', inserted.request_id);
-        return res.status(500).json({ error: 'Your authorization could not be recorded, so the request was not finalized.' });
-      }
-    }
-
-    if (bookingFlow && authenticatedUser?.id) {
+    if (authenticatedUser?.id) {
       const selectedServices=(body.services_needed||[]).map((value)=>clean(value)).filter(Boolean);
       const note=[
         'Traveler submitted a new TRV travel request.',
@@ -287,7 +207,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           template_type: 'request_received',
           tally_submission_id: submissionId,
-          secured_request: bookingFlow,
+          secured_request: false,
           event_id: submissionId,
         }),
       });
@@ -300,11 +220,11 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: true,
         request_id: inserted.request_id,
-        redirect: bookingFlow ? '/request-received?mode=secured' : '/request-received?mode=inquiry',
+        redirect: '/request-received?mode=inquiry',
       });
     }
 
-    res.writeHead(303, { Location: bookingFlow ? '/request-received?mode=secured' : '/request-received?mode=inquiry' });
+    res.writeHead(303, { Location: '/request-received?mode=inquiry' });
     return res.end();
   } catch (error) {
     console.error('Service request handler failed', error);

@@ -56,6 +56,7 @@ Deno.serve(async (request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   })
   const requestedType = String(body.template_type ?? '')
+  if (['quote_ready', 'request_payment_ready', 'group_invitation', 'group_deposit_invitation', 'payment_reminder'].includes(requestedType)) return jsonResponse({ error: 'Legacy TRV booking workflow retired' }, 410)
   const sourceEventId = String(body.event_id ?? '')
   if (!sourceEventId) return jsonResponse({ error: 'Event ID is required' }, 422)
 
@@ -66,54 +67,16 @@ Deno.serve(async (request) => {
   let relatedTable = ''
   let relatedId = ''
 
-  if (requestedType === 'quote_ready') {
-    const quoteId = String(body.quote_id ?? '')
-    const { data: quote } = await admin.from('travel_quotes')
-      .select('quote_id,title,summary,status,valid_until,travel_quote_options(name,total_amount,deposit_amount,sort_order),travel_requests!inner(requester_email,primary_first_name,destination)')
-      .eq('quote_id', quoteId).maybeSingle()
-    if (!quote || quote.status !== 'ready') return jsonResponse({ error: 'Published quote not found' }, 404)
-
-    const travelRequest = quote.travel_requests
-    recipient = travelRequest.requester_email
-    subject = `Your TRV quote is ready: ${quote.title}`
-    relatedTable = 'travel_quotes'; relatedId = quote.quote_id
-
-    const options = (quote.travel_quote_options ?? []).sort((a: any,b: any) => a.sort_order-b.sort_order)
-    const optionHtml = options.map((o: any) => `<div style="padding:14px 0;border-bottom:1px solid #eee"><strong style="color:#1a0533">${escapeHtml(o.name)}</strong><div style="font-size:18px;font-weight:700;color:#7c3aed;margin-top:4px">${money(o.total_amount)}</div>${o.deposit_amount ? '<div style="font-size:13px;color:#6b6270">Deposit: '+money(o.deposit_amount)+'</div>' : ''}</div>`).join('')
-    const next = '/proposal?quote='+encodeURIComponent(quoteId)
-    const loginUrl = siteUrl+'/login?next='+encodeURIComponent(next)
-    const signupUrl = siteUrl+'/signup?next='+encodeURIComponent(next)
-    const validText = quote.valid_until ? new Date(quote.valid_until).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}) : ''
-
-    html = emailShell('Your TRV quote is ready', `<p>Hi ${escapeHtml(travelRequest.primary_first_name || 'Traveler')},</p><p>${escapeHtml(quote.summary || ('We created your personalized travel options'+(travelRequest.destination ? ' for '+travelRequest.destination : '')+'.'))}</p><div style="margin:22px 0">${optionHtml}</div>${validText ? '<p style="font-size:13px;color:#6b6270">Quote valid through <strong>'+escapeHtml(validText)+'</strong>.</p>' : ''}<p>Open your secure TRV account to review the full proposal and approve the option you want.</p><p><a href="${loginUrl}" style="background:#7c3aed;color:#fff;text-decoration:none;padding:12px 20px;border-radius:24px;font-weight:bold;display:inline-block">Review My Quote →</a></p><p style="font-size:13px;color:#6b6270">New to TRV? <a href="${signupUrl}" style="color:#7c3aed;font-weight:bold">Create your account using this email address</a>.</p>`, siteUrl)
-  } else if (requestedType === 'request_received') {
+  if (requestedType === 'request_received') {
     const submissionId = String(body.tally_submission_id ?? '')
     const { data: travelRequest } = await admin.from('travel_requests')
       .select('request_id,requester_email,primary_first_name,destination')
       .eq('tally_submission_id', submissionId).maybeSingle()
     if (!travelRequest) return jsonResponse({ error: 'Travel request not found' }, 404)
     recipient = travelRequest.requester_email
-    subject = 'Your TRV travel request is secured'
+    subject = 'Your TRV travel inquiry was received'
     relatedTable = 'travel_requests'; relatedId = travelRequest.request_id
-    html = emailShell('Your travel request is secured with TRV', `<p>Hi ${escapeHtml(travelRequest.primary_first_name || 'Traveler')},</p><p>Your travel request${travelRequest.destination ? ` for <strong>${escapeHtml(travelRequest.destination)}</strong>` : ''} is now with The Real Vacations and is <strong>awaiting live supplier confirmation</strong>.</p><p>We’re confirming availability and final details with the applicable airline, hotel or resort, rental-car company, cruise line, attraction, or other supplier. Once confirmed, we’ll finalize the reservation, arrange the authorized payment, and send your official confirmation numbers and travel credentials.</p><p>For time-sensitive travel, we may also call or text to make sure you received everything you need before departure.</p><p style="color:#777;font-size:12px"><strong>Important:</strong> Your TRV request is secured, but individual supplier reservations are not confirmed until The Real Vacations sends written confirmation.</p>`, siteUrl)
-  } else if (requestedType === 'request_payment_ready') {
-    const requestId = String(body.request_id ?? '')
-    const fulfillmentId = String(body.fulfillment_id ?? '')
-    const checkoutUrl = String(body.checkout_url ?? '')
-    if (!checkoutUrl.startsWith('https://checkout.stripe.com/')) return jsonResponse({ error: 'Invalid payment URL' }, 422)
-
-    const { data: travelRequest } = await admin.from('travel_requests')
-      .select('request_id,requester_email,primary_first_name,destination')
-      .eq('request_id', requestId).maybeSingle()
-    const { data: fulfillment } = await admin.from('travel_request_fulfillments')
-      .select('fulfillment_id,supplier_name,supplier_subtotal,service_fee,total_amount,currency,confirmation_details,status')
-      .eq('fulfillment_id', fulfillmentId).eq('request_id', requestId).maybeSingle()
-    if (!travelRequest || !fulfillment) return jsonResponse({ error: 'Confirmed request not found' }, 404)
-
-    recipient = travelRequest.requester_email
-    subject = 'Your confirmed TRV travel arrangements are ready'
-    relatedTable = 'travel_request_fulfillments'; relatedId = fulfillment.fulfillment_id
-    html = emailShell('Your travel arrangements are ready to complete', `<p>Hi ${escapeHtml(travelRequest.primary_first_name || 'Traveler')},</p><p>We have completed supplier confirmation for your travel request${travelRequest.destination ? ` to <strong>${escapeHtml(travelRequest.destination)}</strong>` : ''}.</p><p><strong>Confirmed travel:</strong> ${escapeHtml(fulfillment.supplier_name || 'Travel arrangements')}<br><strong>Supplier amount:</strong> ${money(fulfillment.supplier_subtotal, fulfillment.currency)}<br>${Number(fulfillment.service_fee || 0) > 0 ? `<strong>TRV service fee:</strong> ${money(fulfillment.service_fee, fulfillment.currency)}<br>` : ''}<strong>Total due:</strong> ${money(fulfillment.total_amount, fulfillment.currency)}</p><p><a href="${escapeHtml(checkoutUrl)}" style="background:#7c3aed;color:#fff;text-decoration:none;padding:12px 20px;border-radius:24px;font-weight:bold;display:inline-block">Complete Secure Payment →</a></p><p style="color:#777;font-size:12px">Your supplier reservation is not considered fully confirmed until payment is completed and The Real Vacations sends your final confirmation credentials.</p>`, siteUrl)
+    html = emailShell('Your travel inquiry was received', `<p>Hi ${escapeHtml(travelRequest.primary_first_name || 'Traveler')},</p><p>TRV received your travel inquiry${travelRequest.destination ? ` for <strong>${escapeHtml(travelRequest.destination)}</strong>` : ''}. We will follow up using your contact details.</p><p>This is not a reservation or payment authorization. All trip bookings, deposits and payments are handled through SquadTrip.</p><p><a href="${siteUrl}/trips">Browse trip listings</a></p>`, siteUrl)
   } else if (requestedType === 'request_confirmed') {
     const requestId = String(body.request_id ?? '')
     const fulfillmentId = String(body.fulfillment_id ?? '')
@@ -143,52 +106,6 @@ Deno.serve(async (request) => {
     const firstName = authUser.user.user_metadata?.first_name || 'Traveler'
     const planLabel = membership.billing_plan === 'annual' ? '$129.99/year' : membership.billing_plan === 'monthly' ? '$15.99/month' : 'VIP membership'
     html = emailShell('Welcome to TRV VIP', `<p>Hi ${escapeHtml(firstName)},</p><p>Your TRV VIP membership is active.</p><p><strong>Plan:</strong> ${escapeHtml(planLabel)}</p><p>You now have access to private travel offers, member-only perks, and VIP opportunities inside your TRV account.</p><p>As a new paid VIP member, you also receive a TRV welcome travel/lifestyle item. Your item may be a T-shirt, hat, cup/tumbler, or another nice TRV-branded item. The exact item varies.</p><p><a href="${siteUrl}/vip" style="color:#7c3aed;font-weight:bold">Open TRV VIP and add your welcome-item delivery details →</a></p>`, siteUrl)
-  } else if (requestedType === 'group_invitation') {
-    const invitationId = String(body.invitation_id ?? '')
-    const joinUrl = String(body.join_url ?? '')
-    if (!joinUrl.startsWith(`${siteUrl}/join-group?code=`)) return jsonResponse({ error: 'Invalid invitation URL' }, 422)
-    const { data: invitation } = await admin.from('travel_group_invitations')
-      .select('invitation_id,invited_email,expires_at,travel_groups!inner(name)')
-      .eq('invitation_id', invitationId).maybeSingle()
-    if (!invitation?.invited_email) return jsonResponse({ error: 'Email invitation not found' }, 404)
-    recipient = invitation.invited_email
-    subject = `You're invited to ${invitation.travel_groups.name}`
-    relatedTable = 'travel_group_invitations'; relatedId = invitation.invitation_id
-    html = emailShell('Join your travel group', `<p>You’ve been invited to <strong>${escapeHtml(invitation.travel_groups.name)}</strong>.</p><p><a href="${escapeHtml(joinUrl)}">Accept this private invitation</a> before ${escapeHtml(new Date(invitation.expires_at).toLocaleDateString())}. If you weren’t expecting it, you can ignore this email.</p>`, siteUrl)
-  } else if (requestedType === 'group_deposit_invitation') {
-    const invitationId = String(body.invitation_id ?? '')
-    const joinUrl = String(body.join_url ?? '')
-    if (!joinUrl.startsWith(`${siteUrl}/join-group?code=`)) return jsonResponse({ error: 'Invalid invitation URL' }, 422)
-
-    const { data: invitation } = await admin.from('travel_group_invitations')
-      .select('invitation_id,group_id,invited_email,expires_at,travel_groups!inner(name,leader_user_id,trip_id,trips(title,dates_start,dates_end))')
-      .eq('invitation_id', invitationId).maybeSingle()
-    if (!invitation?.invited_email) return jsonResponse({ error: 'Traveler deposit invitation not found' }, 404)
-
-    const { data: member } = await admin.from('travel_group_members')
-      .select('display_name,deposit_required,deposit_due_at')
-      .eq('group_id', invitation.group_id)
-      .ilike('invited_email', invitation.invited_email)
-      .eq('status', 'invited')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (!member) return jsonResponse({ error: 'Traveler deposit record not found' }, 404)
-
-    const group = invitation.travel_groups
-    const trip = group?.trips
-    const tripTitle = trip?.title || group?.name || 'The Real Vacations Group Trip'
-    const { data: leaderAuth } = await admin.auth.admin.getUserById(group.leader_user_id)
-    const leaderName = leaderAuth.user?.user_metadata?.full_name || leaderAuth.user?.user_metadata?.first_name || leaderAuth.user?.email || 'your group leader'
-    const dates = trip?.dates_start
-      ? new Date(trip.dates_start + 'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}) + (trip?.dates_end ? ' – ' + new Date(trip.dates_end + 'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}) : '')
-      : ''
-    const dueAt = member.deposit_due_at || invitation.expires_at
-
-    recipient = invitation.invited_email
-    subject = `${tripTitle} — your TRV deposit is due`
-    relatedTable = 'travel_group_invitations'; relatedId = invitation.invitation_id
-    html = emailShell(`Your deposit for ${tripTitle}`, `<p>Hi ${escapeHtml(member.display_name || 'Traveler')},</p><p><strong>${escapeHtml(leaderName)}</strong> included you in a group booking for <strong>${escapeHtml(tripTitle)}</strong>${dates ? ` (${escapeHtml(dates)})` : ''}.</p><p>Your required non-refundable deposit is <strong>${money(member.deposit_required || 0)}</strong>.</p><p><strong>You have 24 hours from this invitation to complete your deposit.</strong> This group reservation is not confirmed until every traveler in the booking has paid the required deposit.</p><p><a href="${escapeHtml(joinUrl)}" style="background:#7c3aed;color:#fff;text-decoration:none;padding:12px 20px;border-radius:24px;font-weight:bold;display:inline-block">Pay My ${money(member.deposit_required || 0)} Deposit →</a></p><p style="font-size:13px;color:#6b6270">Deposit deadline: <strong>${escapeHtml(new Date(dueAt).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'}))}</strong>.<br>Deposits are non-refundable.</p>`, siteUrl)
   } else if (requestedType === 'custom_quote_payment') {
     const paymentId = String(body.payment_id ?? '')
     const { data: payment } = await admin.from('custom_booking_payments')

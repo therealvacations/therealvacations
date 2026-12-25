@@ -1,4 +1,5 @@
 import { supabase } from './supabase-client.js'
+import { retiredDestination } from './booking-links.js'
 
 const { data: { session } } = await supabase.auth.getSession()
 const hostCampaignExcluded = /^(\/admin|\/admin-login|\/login|\/signup|\/forgot-password|\/reset-password|\/book-trip|\/quote-checkout|\/payment-result|\/custom-payment-result|\/request-payment-result|\/supplier-portal|\/host-center|\/member-|\/my-trips)/.test(window.location.pathname)
@@ -33,12 +34,11 @@ if (settings) {
   if (session) {
     const memberItems = [
       { label: 'Member Home', url: '/my-trips' },
-      { label: 'My Trips', url: '/my-trips#travel-groups' },
+      { label: 'Trips / SquadTrip', url: '/trips' },
       { label: 'Request a Trip', url: '/request-travel' },
       { label: 'Search & Book', url: '/member-book' },
       { label: 'Host a Trip', url: '/host' },
       { label: 'Profile', url: '/member-profile' },
-      { label: 'Payment Method', url: '/update-payment-method' },
     ]
     const { data: hostProfile } = await supabase.from('host_profiles').select('user_id').eq('user_id', session.user.id).maybeSingle()
     if (hostProfile) memberItems.splice(2, 0, { label: 'Host Center', url: '/host-center' })
@@ -70,7 +70,7 @@ if (settings) {
         container.replaceChildren(...brand.nav.map((item) => {
           const a = document.createElement('a')
           a.textContent = item.label || ''
-          a.href = item.url || '#'
+          a.href = retiredDestination(item.url) || '#'
           return a
         }))
       })
@@ -299,3 +299,12 @@ if (session) {
     }
   });
 }
+
+// Stored CMS content may predate the retirement; keep its links usable.
+document.querySelectorAll('a[href]').forEach(link => {
+  const destination = retiredDestination(link.getAttribute('href'));
+  if (destination !== link.getAttribute('href')) {
+    link.href = destination;
+    link.textContent = destination === '/request-travel' ? 'Travel Inquiry' : 'Browse Trips';
+  }
+});

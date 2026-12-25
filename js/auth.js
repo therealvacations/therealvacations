@@ -10,23 +10,11 @@ export function safePortalPath(value) {
     '/member-profile',
     '/member-book',
     '/request-travel',
-    '/update-payment-method',
+    '/trips',
     '/supplier-portal',
     '/host',
     '/host-center'
   ]).has(value)) return value
-  try {
-    const parsed = new URL(value, window.location.origin)
-    const code = parsed.searchParams.get('code') || ''
-    if (parsed.origin === window.location.origin && parsed.pathname === '/join-group' && /^[A-Za-z0-9_-]{20,100}$/.test(code)) {
-      return parsed.pathname + '?code=' + encodeURIComponent(code)
-    }
-    const trip = parsed.searchParams.get('trip') || ''
-    const packageCode = parsed.searchParams.get('package') || ''
-    if (parsed.origin === window.location.origin && parsed.pathname === '/book-trip' && /^[a-z0-9-]{3,160}$/.test(trip) && /^[a-z0-9-]{1,50}$/.test(packageCode)) {
-      return parsed.pathname + '?trip=' + encodeURIComponent(trip) + '&package=' + encodeURIComponent(packageCode)
-    }
-  } catch {}
   return '/my-trips'
 }
 

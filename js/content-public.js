@@ -1,9 +1,10 @@
 import { supabase } from './supabase-client.js'
+import { squadTripUrl, retiredDestination } from './booking-links.js'
 
 const safeUrl = (value, fallback = '#') => {
   if (!value) return fallback
   try {
-    const url = new URL(value, window.location.origin)
+    const url = new URL(retiredDestination(value), window.location.origin)
     return ['http:', 'https:'].includes(url.protocol) ? url.href : fallback
   } catch {
     return fallback
@@ -40,20 +41,10 @@ async function loadTrips() {
   if (!container) return
   showState(container, 'Loading upcoming trips…')
 
-  const [{ data: trips, error }, { data: packages }] = await Promise.all([
-    supabase.from('trips').select('trip_id,title,slug,dates_start,dates_end,location,description_short,cover_image_url,is_featured,sort_order').eq('status', 'active').order('sort_order').order('dates_start'),
-    supabase.from('trip_packages').select('trip_id,name,total_amount,deposit_amount,sort_order').eq('is_active', true).order('sort_order'),
-  ])
-
+  const { data: trips, error } = await supabase.from('trips')
+    .select('trip_id,title,slug,dates_start,dates_end,location,description_short,cover_image_url,is_featured,sort_order').eq('status', 'active').order('sort_order').order('dates_start')
   if (error) return showState(container, 'Trips could not be loaded. Please try again shortly.', 'error')
   if (!trips?.length) return showState(container, 'New group trips are being prepared. Check back soon.')
-
-  const packagesByTrip = new Map()
-  for (const item of packages || []) {
-    const list = packagesByTrip.get(item.trip_id) || []
-    list.push(item)
-    packagesByTrip.set(item.trip_id, list)
-  }
 
   const visibleTrips = (trips || []).filter((trip) => !String(trip.slug || '').startsWith('trv-internal-test-'))
   container.replaceChildren(...visibleTrips.map((trip) => {
@@ -69,11 +60,6 @@ async function loadTrips() {
 
     const body = node('div', 'trip-card-body')
     body.append(node('p', '', trip.description_short || 'A curated group experience from The Real Vacations.'))
-    const tripPackages = packagesByTrip.get(trip.trip_id) || []
-    if (tripPackages.length) {
-      const minimum = Math.min(...tripPackages.map((item) => Number(item.total_amount)))
-      body.append(node('div', 'price-tag', `Packages from ${dollars(minimum)} per person`))
-    }
     const link = node('a', 'trip-link', 'View Details →')
     link.href = `/trip.html?slug=${encodeURIComponent(trip.slug)}`
     body.append(link)
@@ -203,15 +189,6 @@ async function loadTripDetail() {
     .eq('slug', slug).eq('status', 'active').maybeSingle()
   if (error || !trip) return showState(container, 'This trip is not currently available.', 'error')
 
-  const [{ data: packages }, { data: addons }] = await Promise.all([
-    supabase.from('trip_packages')
-      .select('code,name,description,total_amount,deposit_amount,currency,sort_order')
-      .eq('trip_id', trip.trip_id).eq('is_active', true).order('sort_order'),
-    supabase.from('trip_addons')
-      .select('code,name,description,amount,currency,per_person,charge_timing,sort_order')
-      .eq('trip_id', trip.trip_id).eq('is_active', true).order('sort_order'),
-  ])
-
   document.title = `${trip.title} | The Real Vacations`
   const hero = node('header', 'detail-hero')
   const heroImage = safeUrl(trip.cover_image_url, '')
@@ -245,11 +222,6 @@ async function loadTripDetail() {
     section.append(node('h3', '', 'Traveler Requirements'), node('p', '', trip.traveler_requirements))
     overview.append(section)
   }
-  if (trip.payment_notes) {
-    const section = node('section', 'detail-subsection')
-    section.append(node('h3', '', 'Payment & Booking'), node('p', '', trip.payment_notes))
-    overview.append(section)
-  }
   if (trip.important_notes) {
     const section = node('section', 'detail-subsection')
     section.append(node('h3', '', 'Good to Know'), node('p', '', trip.important_notes))
@@ -260,9 +232,10 @@ async function loadTripDetail() {
   const spinLink = node('a', 'book-btn', 'Spin & Save →')
   spinLink.href = '/spin?trip=' + encodeURIComponent(trip.slug)
   tripActions.append(spinLink)
+  const bookingUrl = squadTripUrl(trip.external_info_url)
   const externalUrl = safeUrl(trip.external_info_url, '')
   if (externalUrl) {
-    const externalLink = node('a', 'book-btn secondary', trip.external_info_label || 'View Official Details →')
+    const externalLink = node('a', 'book-btn secondary', bookingUrl ? 'View Packages & Book on SquadTrip →' : (trip.external_info_label || 'View Official Details →'))
     externalLink.href = externalUrl
     if (new URL(externalUrl).origin !== window.location.origin) {
       externalLink.target = '_blank'
@@ -280,38 +253,15 @@ async function loadTripDetail() {
     overview.append(itinerary)
   }
 
-  const pricing = node('section', 'detail-section')
-  pricing.append(node('h2', '', packages?.length ? 'Choose Your Package' : 'Package Details'))
-  const packageGrid = node('div', 'package-grid')
-  packageGrid.append(...(packages || []).map((item) => {
-    const card = node('article', 'package-card')
-    card.append(node('h3', '', item.name), node('div', 'package-price', dollars(item.total_amount)), node('p', '', item.description || `Reserve with a ${dollars(item.deposit_amount)} deposit.`))
-    const link = node('a', 'book-btn', 'Book This Package')
-    link.href = `/book-trip?trip=${encodeURIComponent(trip.slug)}&package=${encodeURIComponent(item.code)}`
-    card.append(link); return card
-  }))
-  if (!packages?.length) packageGrid.append(node('p', 'content-state', 'Package details are being finalized.'))
-  pricing.append(packageGrid)
-
-  const sections = [hero, overview, pricing]
-  if (addons?.length) {
-    const addonSection = node('section', 'detail-section')
-    addonSection.append(node('h2', '', 'Optional Trip Add-Ons'))
-    const addonGrid = node('div', 'package-grid')
-    addonGrid.append(...addons.map((item) => {
-      const card = node('article', 'package-card')
-      const price = dollars(item.amount) + (item.per_person ? ' per person' : '')
-      card.append(
-        node('h3', '', item.name),
-        node('div', 'package-price', price),
-        node('p', '', item.description || 'Optional experience available with this trip.')
-      )
-      return card
-    }))
-    addonSection.append(addonGrid)
-    sections.push(addonSection)
+  const booking = node('section', 'detail-section')
+  booking.append(node('h2', '', 'Booking & Payments'), node('p', '', 'SquadTrip handles all trip bookings, deposits and payments. Current packages, prices and payment options are shown there.'))
+  if (!bookingUrl) {
+    booking.append(node('p', '', 'A SquadTrip booking link has not been added to this listing yet. Contact TRV for the current link.'))
+    const contact = node('a', 'book-btn', 'Ask About This Trip →')
+    contact.href = '/contact'
+    booking.append(contact)
   }
-
+  const sections = [hero, overview, booking]
   container.replaceChildren(...sections)
 }
 
